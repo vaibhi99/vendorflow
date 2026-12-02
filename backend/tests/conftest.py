@@ -3,11 +3,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+
+import app.api.routes as routes
+from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app
-import app.api.routes as routes
-from app.core.config import settings
 from app.models import entities  # noqa: F401
 
 
@@ -17,6 +18,8 @@ def client(tmp_path, monkeypatch):
     TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     Base.metadata.create_all(bind=engine)
     monkeypatch.setattr(settings, "upload_dir", str(tmp_path / "uploads"))
+    monkeypatch.setattr(settings, "stage_delay_ms", 0)
+    monkeypatch.setattr(settings, "enable_demo_tools", True)
 
     def override_get_db():
         db = TestingSession()

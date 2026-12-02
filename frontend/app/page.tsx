@@ -1,193 +1,198 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useMemo } from "react";
+import { BarList, CHART, ChartFrame, ColumnChart, SegmentedBar, type Part } from "@/components/charts";
+import { IconArrowRight, IconFlask, IconInbox, IconPlus } from "@/components/icons";
+import { Card, EmptyState, ErrorBanner, LoadingBlock, PageHeader, QueueBadge, RecommendationBadge, StatTile } from "@/components/ui";
+import { api, type ActivityItem, type CaseItem, type Rule } from "@/lib/api";
+import {
+  caseRef, formatDuration, lastActivity, lastRunSeconds, median, openFindings, parseDate, QUEUE_META, queueOf,
+  relativeTime, requiredDocsPresent, type Queue,
+} from "@/lib/domain";
+import { useNow, useResource } from "@/lib/hooks";
 
-type DocumentItem = { id: number; doc_type: string; original_filename: string; extraction_status: string };
-type Validation = { id: number; rule_id: string; severity: string; outcome: string; message: string };
-type EventItem = { id: number; stage: string; status: string; message: string; created_at: string };
-type ExtractedField = { id: number; document_id: number; field_name: string; value: string; evidence: string; confidence: number };
-type Communication = { id: number; channel: string; subject: string; message: string; delivery_status: string };
-type CaseItem = {
-  id: number; vendor_name: string; country: string; registration_number: string | null;
-  gstin: string | null; bank_account_holder: string | null; contact_email: string | null;
-  status: string; processing_state: string; recommendation: string | null; recommendation_reason: string | null;
-  documents: DocumentItem[]; validations: Validation[]; events: EventItem[]; extracted_fields: ExtractedField[]; communications: Communication[];
-};
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
-const DOC_TYPES = [
-  ["incorporation_certificate", "Incorporation certificate"],
-  ["tax_certificate", "Tax registration certificate"],
-  ["bank_proof", "Bank proof"],
-  ["address_proof", "Address proof (optional)"],
+const PIPELINE: { queue: Queue; color: string; ink: "light" | "dark" }[] = [
+  { queue: "not_assessed", color: CHART.neutral, ink: "dark" },
+  { queue: "running", color: CHART.pending, ink: "dark" },
+  { queue: "blocked", color: CHART.serious, ink: "dark" },
+  { queue: "review", color: CHART.warning, ink: "dark" },
+  { queue: "ready", color: CHART.series1, ink: "light" },
+  { queue: "failed", color: "#8f2a2a", ink: "light" },
+  { queue: "approved", color: CHART.good, ink: "light" },
+  { queue: "rejected", color: CHART.critical, ink: "light" },
 ];
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, init);
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed (${response.status})`);
-  }
-  return response.json() as Promise<T>;
+function useDashboard(cases: CaseItem[], rules: Rule[]) {
+  return useMemo(() => {
+    const byQueue = new Map<Queue, number>();
+    cases.forEach((c) => byQueue.set(queueOf(c), (byQueue.get(queueOf(c)) ?? 0) + 1));
+    const assessed = cases.filter((c) => c.recommendation && c.recommendation !== "PROCESSING_FAILED");
+    const withExceptions = assessed.filter((c) => openFindings(c.validations).length > 0);
+    const runTimes = cases.map((c) => lastRunSeconds(c.events)).filter((v): v is number => v !== null);
+    const decided = cases.filter((c) => c.status !== "PENDING");
+
+    // Exception frequency: number of cases each rule flagged (failures + review flags).
+    const ruleCounts = new Map<string, number>();
+    assessed.forEach((c) => {
+      new Set(openFindings(c.validations).map((v) => v.rule_id)).forEach((id) => ruleCounts.set(id, (ruleCounts.get(id) ?? 0) + 1));
+    });
+    const ruleTitle = new Map(rules.map((r) => [r.rule_id, r.title]));
+    const exceptions = [...ruleCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 7)
+      .map(([id, value]) => ({ key: id, label: id, sublabel: ruleTitle.get(id) ?? id, value, hint: undefined as string | undefined }));
+
+    // Submissions per day, last 14 days (local time).
+    const days: { key: string; label: string; full: string; value: number }[] = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      days.push({
+        key: d.toISOString(),
+        label: d.toLocaleDateString(undefined, { day: "numeric" }),
+        full: d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }),
+        value: 0,
+      });
+    }
+    cases.forEach((c) => {
+      const created = parseDate(c.created_at);
+      created.setHours(0, 0, 0, 0);
+      const diff = Math.round((today.getTime() - created.getTime()) / 86400000);
+      if (diff >= 0 && diff < 14) days[13 - diff].value += 1;
+    });
+
+    const attention = cases
+      .filter((c) => ["review", "blocked", "ready", "failed", "not_assessed"].includes(queueOf(c)))
+      .sort((a, b) => {
+        const order: Queue[] = ["failed", "review", "ready", "blocked", "not_assessed"];
+        return order.indexOf(queueOf(a)) - order.indexOf(queueOf(b)) || lastActivity(b).localeCompare(lastActivity(a));
+      })
+      .slice(0, 6);
+
+    return { byQueue, assessed, withExceptions, runTimes, decided, exceptions, days, attention };
+  }, [cases, rules]);
 }
 
-export default function Home() {
-  const [cases, setCases] = useState<CaseItem[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [vendorName, setVendorName] = useState("Aster Technologies Private Limited");
-  const [gstin, setGstin] = useState("06ABCDE1234F1Z5");
-  const [registration, setRegistration] = useState("U12345HR2020PTC123456");
-  const [email, setEmail] = useState("accounts@example.com");
-  const [reviewer, setReviewer] = useState("Procurement reviewer");
+export default function DashboardPage() {
+  const now = useNow();
+  const cases = useResource("cases", api.cases, () => 5000);
+  const rules = useResource("rules", api.rules);
+  const activity = useResource("events-8", () => api.events(8), () => 5000);
+  const list = useMemo(() => cases.data ?? [], [cases.data]);
+  const d = useDashboard(list, rules.data ?? []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const rows = await request<CaseItem[]>("/cases");
-      setCases(rows);
-      setSelectedId((current) => current ?? rows[0]?.id ?? null);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not connect to API");
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    request<CaseItem[]>("/cases")
-      .then((rows) => {
-        if (!active) return;
-        setCases(rows);
-        setSelectedId((current) => current ?? rows[0]?.id ?? null);
-      })
-      .catch((error) => {
-        if (!active) return;
-        setNotice(error instanceof Error ? error.message : "Could not connect to API");
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const selected = useMemo(() => cases.find((item) => item.id === selectedId) ?? null, [cases, selectedId]);
-  const counts = useMemo(() => ({
-    total: cases.length,
-    pending: cases.filter((x) => x.status === "PENDING").length,
-    approved: cases.filter((x) => x.status === "APPROVED").length,
-    rejected: cases.filter((x) => x.status === "REJECTED").length,
-  }), [cases]);
-
-  async function createCase(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setNotice("");
-    try {
-      const created = await request<CaseItem>("/cases", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ vendor_name: vendorName, country: "IN", registration_number: registration, gstin, contact_email: email }),
-      });
-      setSelectedId(created.id); setNotice(`Created vendor case #${created.id}. Upload its documents next.`); await refresh();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Create failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function uploadDocument(docType: string, file?: File) {
-    if (!selected || !file) return;
-    setBusy(true); setNotice("");
-    try {
-      const form = new FormData(); form.append("doc_type", docType); form.append("file", file);
-      await request<CaseItem>(`/cases/${selected.id}/documents`, { method: "POST", body: form });
-      setNotice(`${file.name} uploaded.`); await refresh();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Upload failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function runProcess() {
-    if (!selected) return; setBusy(true); setNotice("Assessment queued. Watching workflow stages…");
-    try {
-      await request<CaseItem>(`/cases/${selected.id}/process`, { method: "POST" });
-      let latest: CaseItem | null = null;
-      for (let attempt = 0; attempt < 120; attempt += 1) {
-        latest = await request<CaseItem>(`/cases/${selected.id}`);
-        setCases((current) => current.map((item) => item.id === latest!.id ? latest! : item));
-        if (latest.processing_state === "COMPLETED" || latest.processing_state === "FAILED") break;
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
-      setNotice(latest?.processing_state === "COMPLETED" ? "Assessment completed. Review the stage log and rule outcomes." : latest?.processing_state === "FAILED" ? "Assessment failed. Inspect the workflow activity." : "Assessment is still running. Refresh the case to see its latest state.");
-      await refresh();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Processing failed"); }
-    finally { setBusy(false); }
-  }
-
-  async function createFollowUp() {
-    if (!selected) return; setBusy(true);
-    try {
-      await request<Communication>(`/cases/${selected.id}/follow-up`, { method: "POST" });
-      setNotice("Follow-up draft created. No email was sent."); await refresh();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not create draft"); }
-    finally { setBusy(false); }
-  }
-
-  async function review(decision: "approve" | "reject") {
-    if (!selected) return;
-    const reason = window.prompt(`Reason for ${decision}:`);
-    if (!reason) return;
-    setBusy(true);
-    try {
-      await request<CaseItem>(`/cases/${selected.id}/${decision}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reviewer, reason }),
-      });
-      setNotice(`Case ${decision}d.`); await refresh();
-    } catch (error) { setNotice(error instanceof Error ? error.message : "Review action failed"); }
-    finally { setBusy(false); }
-  }
+  const exceptionRate = d.assessed.length ? Math.round((d.withExceptions.length / d.assessed.length) * 100) : null;
+  const medianRun = median(d.runTimes);
+  const awaiting = (d.byQueue.get("review") ?? 0) + (d.byQueue.get("ready") ?? 0);
+  const blocked = d.byQueue.get("blocked") ?? 0;
+  const parts: Part[] = PIPELINE.map((p) => ({
+    key: p.queue, label: QUEUE_META[p.queue].label, value: d.byQueue.get(p.queue) ?? 0, color: p.color, ink: p.ink,
+    href: `/cases?queue=${p.queue}`,
+  }));
 
   return (
-    <main className="shell">
-      <header className="topbar">
-        <div className="brand"><span className="brandMark">V</span><div><strong>VendorFlow</strong><small>AI-assisted onboarding operations</small></div></div>
-        <div className="topbarRight"><span className="liveDot"/> Local demo environment <button className="ghost" onClick={() => void refresh()}>Refresh</button></div>
-      </header>
-      <section className="intro"><div><p className="eyebrow">PROCUREMENT WORKSPACE / INDIA</p><h1>Vendor onboarding</h1><p className="subhead">Review submissions, inspect evidence and move each case forward with an explainable workflow.</p></div><div className="introTag">Human approval required</div></section>
-      {notice && <div className="notice" role="status">{notice}</div>}
-      <section className="metrics">
-        <Metric label="Total submissions" value={counts.total} detail="All vendor cases" />
-        <Metric label="Pending review" value={counts.pending} detail="Need action" />
-        <Metric label="Approved" value={counts.approved} detail="Reviewer-approved" />
-        <Metric label="Rejected" value={counts.rejected} detail="Reviewer-rejected" />
-      </section>
-      <section className="mainGrid">
-        <aside className="panel queuePanel">
-          <div className="panelHeader"><div><p className="eyebrow">WORK QUEUE</p><h2>Recent submissions</h2></div><span className="countPill">{cases.length}</span></div>
-          <div className="caseList">{cases.map((item) => <button key={item.id} className={`caseRow ${selectedId === item.id ? "active" : ""}`} onClick={() => setSelectedId(item.id)}><div className="caseAvatar">{item.vendor_name.slice(0, 1).toUpperCase()}</div><div className="caseMain"><strong>{item.vendor_name}</strong><small>VF-{String(item.id).padStart(4, "0")} · {item.country}</small></div><Status status={item.status}/></button>)}{cases.length === 0 && <div className="empty">No submissions yet. Create a vendor case to begin.</div>}</div>
-          <div className="createBox"><p className="eyebrow">NEW SUBMISSION</p><h3>Create vendor case</h3><form onSubmit={createCase} className="formStack">
-            <label>Legal company name<input value={vendorName} onChange={(e) => setVendorName(e.target.value)} required minLength={2}/></label>
-            <label>Company registration number<input value={registration} onChange={(e) => setRegistration(e.target.value)}/></label>
-            <label>GSTIN<input value={gstin} onChange={(e) => setGstin(e.target.value)}/></label>
-            <label>Contact email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></label>
-            <button className="primary" disabled={busy}>Create submission</button>
-          </form></div>
-        </aside>
-        <section className="detailColumn">
-          {selected ? <>
-            <div className="panel detailPanel"><div className="detailTop"><div><p className="eyebrow">CASE VF-{String(selected.id).padStart(4, "0")}</p><h2>{selected.vendor_name}</h2><p className="muted">{selected.country} · Registration {selected.registration_number || "not supplied"}</p></div><div className="statusStack"><Status status={selected.status}/><span className={`processingState ${selected.processing_state.toLowerCase()}`}>{selected.processing_state.replaceAll("_", " ")}</span></div></div>
-              <div className="recommendation"><div><p className="eyebrow">SYSTEM RECOMMENDATION</p><strong>{selected.recommendation || "Not processed"}</strong><p>{selected.recommendation_reason || "Upload documents and run the assessment."}</p></div></div>
-              <div className="uploadArea"><div><h3>Supporting documents</h3><p className="muted">PDF or TXT · max 15 MB each · local demo parser</p></div><div className="uploadGrid">{DOC_TYPES.map(([value, label]) => <label key={value} className="uploadTile"><span>{label}</span><input type="file" accept=".pdf,.txt" disabled={busy || selected.status !== "PENDING" || selected.processing_state === "QUEUED" || selected.processing_state === "RUNNING"} onChange={(e) => void uploadDocument(value, e.target.files?.[0])}/></label>)}</div>{selected.documents.length > 0 && <div className="uploadedDocs">{selected.documents.map((doc) => <div key={doc.id}><span>{doc.original_filename}</span><small>{doc.doc_type.replaceAll("_", " ")} · {doc.extraction_status}</small></div>)}</div>}<div className="actions"><button className="primary" onClick={() => void runProcess()} disabled={busy || selected.status !== "PENDING" || selected.processing_state === "QUEUED" || selected.processing_state === "RUNNING"}>Run assessment</button><span className="muted">Assessment never directly approves a vendor.</span></div></div>
-              <div className="sectionBlock"><h3>Extracted evidence</h3>{selected.extracted_fields.length ? <div className="evidenceGrid">{selected.extracted_fields.map((field) => <div className="evidenceCard" key={field.id}><span>{field.field_name.replaceAll("_", " ")}</span><strong>{field.value}</strong><small>Document #{field.document_id} · Evidence: {field.evidence || "No verbatim snippet returned"}</small></div>)}</div> : <div className="empty compact">No fields extracted yet. Upload labeled demo documents and run the assessment.</div>}</div>
-              <div className="sectionBlock"><h3>Validation results</h3>{selected.validations.length ? <div className="validationList">{selected.validations.map((v) => <div className="validationRow" key={v.id}><span className={`severity ${v.severity.toLowerCase()}`}>{v.severity}</span><div><strong>{v.rule_id}</strong><p>{v.message}</p></div><span className="outcome">{v.outcome}</span></div>)}</div> : <div className="empty compact">Run the assessment to see rule outcomes and evidence.</div>}</div>
-              <div className="sectionBlock"><div className="sectionHeading"><h3>Vendor communication</h3><button className="outlineSmall" onClick={() => void createFollowUp()} disabled={busy || selected.status !== "PENDING"}>Generate draft</button></div>{selected.communications.length ? selected.communications.map((item) => <div className="communicationCard" key={item.id}><div className="communicationMeta"><strong>{item.subject}</strong><span>{item.delivery_status} · not sent</span></div><pre>{item.message}</pre><button className="ghost" onClick={() => void navigator.clipboard.writeText(`${item.subject}\n\n${item.message}`)}>Copy draft</button></div>) : <div className="empty compact">No follow-up drafted yet.</div>}</div>
-              <div className="sectionBlock"><h3>Workflow activity</h3><div className="timeline">{selected.events.map((e) => <div className="timelineItem" key={e.id}><span className="timelineDot"/><div><strong>{e.stage.replaceAll("_", " ")}</strong><span className="eventState">{e.status}</span><p>{e.message}</p></div></div>)}{selected.events.length === 0 && <div className="empty compact">No events yet.</div>}</div></div>
-              {selected.status === "PENDING" && selected.recommendation && <div className="reviewBox"><div><p className="eyebrow">HUMAN REVIEW</p><h3>Record a reviewer decision</h3><p className="muted">Demo reviewer identity only; authentication and real role enforcement are not implemented yet.</p><input value={reviewer} onChange={(e) => setReviewer(e.target.value)} aria-label="Reviewer name"/></div><div className="actions"><button className="secondary" disabled={busy || selected.recommendation === "REQUEST_INFORMATION"} onClick={() => void review("approve")}>Approve case</button><button className="danger" disabled={busy} onClick={() => void review("reject")}>Reject case</button></div></div>}
-            </div>
-          </> : <div className="panel emptyState"><div className="emptyIcon">↗</div><h2>Select a vendor case</h2><p>Create a submission or select one from the work queue.</p></div>}
-        </section>
-      </section>
-      <footer>VendorFlow prototype · Synthetic data only · External tax, registry and bank checks are not configured</footer>
-    </main>
+    <div className="page">
+      <PageHeader
+        eyebrow="Procurement · India"
+        title="Onboarding overview"
+        description="Every vendor submission, where it is in the pipeline, and what needs a human."
+        actions={<>
+          <Link href="/cases/new?tab=demo" className="btn btn-secondary"><IconFlask size={15} />Run a demo scenario</Link>
+          <Link href="/cases/new" className="btn btn-primary"><IconPlus size={15} />New submission</Link>
+        </>}
+      />
+      {cases.error && <ErrorBanner message={cases.error} onRetry={cases.reload} />}
+
+      <div className="statGrid">
+        <StatTile label="Vendor cases" value={cases.data ? list.length : "–"} detail={`${d.decided.length} decided · ${list.length - d.decided.length} open`} />
+        <StatTile label="Awaiting reviewer" tone="warning" value={cases.data ? awaiting : "–"} detail="Assessed, needs a sign-off" />
+        <StatTile label="Waiting on vendor" tone="serious" value={cases.data ? blocked : "–"} detail="Blocking issues to resolve" />
+        <StatTile label="Exception rate" value={exceptionRate === null ? "–" : `${exceptionRate}%`} detail={`${d.withExceptions.length} of ${d.assessed.length} assessed cases flagged`} />
+        <StatTile label="Median run time" value={medianRun === null ? "–" : formatDuration(medianRun)} detail="Queued → recommendation" />
+      </div>
+
+      <div className="grid-2-1">
+        <Card title="Pipeline" subtitle="Where every case sits right now. Select a stage to open its queue.">
+          {!cases.data ? <LoadingBlock rows={2} /> : (
+            <ChartFrame chart={<SegmentedBar parts={parts} />} table={{ head: ["Stage", "Cases"], rows: parts.map((p) => [p.label, p.value]) }} />
+          )}
+        </Card>
+        <Card title="Submissions" subtitle="New vendor cases per day, last 14 days">
+          {!cases.data ? <LoadingBlock rows={3} /> : (
+            <ChartFrame chart={<ColumnChart points={d.days} />} table={{ head: ["Day", "Submissions"], rows: d.days.map((p) => [p.full, p.value]) }} />
+          )}
+        </Card>
+      </div>
+
+      <div className="grid-2-1">
+        <Card
+          title="Needs attention"
+          subtitle="Open cases ordered by urgency"
+          actions={<Link href="/cases" className="btn btn-ghost btn-sm">All cases <IconArrowRight size={14} /></Link>}
+          flush
+        >
+          {!cases.data ? <div className="pad"><LoadingBlock /></div> : d.attention.length === 0 ? (
+            <EmptyState icon={<IconInbox size={22} />} title="Nothing waiting" action={<Link className="btn btn-primary btn-sm" href="/cases/new">Create a submission</Link>}>
+              New or flagged submissions will appear here.
+            </EmptyState>
+          ) : (
+            <table className="dataTable">
+              <thead><tr><th>Vendor</th><th>Stage</th><th>Recommendation</th><th className="num">Open items</th><th className="num">Docs</th><th>Updated</th></tr></thead>
+              <tbody>
+                {d.attention.map((c) => {
+                  const docs = requiredDocsPresent(c);
+                  return (
+                    <tr key={c.id} className="rowLink">
+                      <td><Link href={`/cases/${c.id}`} className="cellLink"><strong>{c.vendor_name}</strong><span className="sub">{caseRef(c.id)}</span></Link></td>
+                      <td><QueueBadge queue={queueOf(c)} /></td>
+                      <td><RecommendationBadge value={c.recommendation} /></td>
+                      <td className="num">{c.recommendation ? openFindings(c.validations).length : "–"}</td>
+                      <td className="num">{docs.have}/{docs.total}</td>
+                      <td className="muted nowrap">{relativeTime(lastActivity(c), now)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </Card>
+        <Card title="Top exceptions" subtitle="Cases flagged by each rule" actions={<Link href="/rules" className="btn btn-ghost btn-sm">Rules <IconArrowRight size={14} /></Link>}>
+          {!cases.data ? <LoadingBlock /> : d.exceptions.length === 0 ? (
+            <EmptyState title="No exceptions yet">Run an assessment to see which checks fire most often.</EmptyState>
+          ) : (
+            <ChartFrame
+              chart={<BarList rows={d.exceptions.map((e) => ({ ...e, href: `/rules#${e.key}` }))} />}
+              table={{ head: ["Rule", "Cases"], rows: d.exceptions.map((e) => [`${e.key} · ${e.sublabel}`, e.value]) }}
+            />
+          )}
+        </Card>
+      </div>
+
+      <Card title="Recent activity" subtitle="Latest workflow events across all cases" actions={<Link href="/activity" className="btn btn-ghost btn-sm">Audit trail <IconArrowRight size={14} /></Link>}>
+        <ActivityFeed items={activity.data} now={now} />
+      </Card>
+    </div>
   );
 }
 
-function Metric({ label, value, detail }: { label: string; value: number; detail: string }) {
-  return <div className="metric panel"><span>{label}</span><strong>{value}</strong><small>{detail}</small></div>;
-}
-function Status({ status }: { status: string }) {
-  return <span className={`status ${status.toLowerCase()}`}>{status}</span>;
+function ActivityFeed({ items, now }: { items: ActivityItem[] | undefined; now: number }) {
+  if (!items) return <LoadingBlock />;
+  if (!items.length) return <EmptyState title="No activity yet">Events appear here as cases move through the workflow.</EmptyState>;
+  return (
+    <ul className="feed">
+      {items.map((e) => (
+        <li key={e.id}>
+          <span className={`logDot tone-dot-${e.status === "COMPLETED" ? "good" : e.status === "FAILED" ? "critical" : e.status === "NEEDS_REVIEW" ? "warning" : "info"}`} aria-hidden />
+          <div className="feedBody">
+            <p><Link href={`/cases/${e.vendor_case_id}`}><strong>{e.vendor_name}</strong></Link> <span className="muted">· {e.stage.replaceAll("_", " ")}</span></p>
+            <p className="feedMsg">{e.message}</p>
+          </div>
+          <span className="muted nowrap small">{relativeTime(e.created_at, now)}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }

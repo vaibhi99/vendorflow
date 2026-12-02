@@ -6,19 +6,21 @@ VendorFlow accepts a vendor submission and supporting documents, extracts eviden
 
 ## Current implementation status
 
-The repository contains a runnable starter slice:
-
-- FastAPI API for vendor cases, PDF/TXT document upload, processing, case listing and human approve/reject actions.
+- **Web app (Next.js 16, light theme)** with five pages:
+  - **Dashboard**: KPI tiles (open cases, awaiting reviewer, waiting on vendor, exception rate, median run time), pipeline segmented bar, submissions-per-day chart, top-exceptions chart (each chart has a table view), needs-attention queue and recent activity.
+  - **Vendor cases**: searchable, filterable work queue.
+  - **Case detail**: a **live run view** (six-stage stepper plus streaming event log while the assessment executes), recommendation and reviewer decision panel, *form vs documents* cross-reference matrix, all checks with evidence and rationale, document slots (drag-and-drop upload, replace, remove, extracted fields with verbatim evidence), vendor follow-up drafts, and the case audit trail.
+  - **New submission**: manual entry, or one-click **demo scenarios** (happy path plus five edge cases).
+  - **Rules & policy**: the decision model and every rule, written for a non-technical reader. **Audit trail**: every event across cases.
+- FastAPI API for vendor cases, PDF/TXT upload and removal, processing, rule catalog, audit feed and human approve/reject actions.
 - SQLAlchemy persistence (SQLite locally; PostgreSQL through `DATABASE_URL`).
-- In-process background assessment with persisted stage events and dashboard polling (prototype only; not a durable distributed queue).
-- Local native PDF text extraction with PyMuPDF and a demo regex extractor for labeled synthetic fixtures.
+- In-process background assessment with persisted stage events (prototype only; not a durable distributed queue). `STAGE_DELAY_MS` adds a short pause between stages so the live run view can show each one.
+- Local native PDF text extraction with PyMuPDF and a demo regex extractor for labeled synthetic fixtures (including document-type detection).
 - Optional OpenAI Responses API Structured Outputs extraction adapter (`OPENAI_API_KEY`).
 - Optional Azure AI Document Intelligence `prebuilt-layout` OCR fallback for scanned PDFs.
-- Deterministic India GSTIN *format* check, required-document check, normalized-name comparison, form-to-document tax/registration consistency checks, and exact registration/GSTIN duplicate checks.
-- Persisted extracted fields with document ID and verbatim evidence, validations and workflow events.
-- Deterministic vendor follow-up draft generation (draft only; no email is sent).
-- Next.js dashboard with case queue, submission creation, document uploads, processing, evidence, validation, activity and reviewer actions.
-- Smoke-tested end-to-end API path; **13 backend automated tests passed** in the build environment. The frontend scaffold is present, but its dependency installation/build has not yet been verified because package installation timed out in the build environment.
+- 18 deterministic rules, each with a stable ID: completeness, readability, wrong attachment, GSTIN format and **mod-36 check digit**, **cross-field identifier checks** (GSTIN state vs CIN state, PAN entity type, PAN name initial), form-to-document consistency, bank account holder, duplicate registration/GSTIN/document detection, and instruction-injection detection.
+- Vendor follow-up drafts include only vendor-actionable findings. Internal signals (duplicates, tampering, external checks) are never disclosed. Drafts only; no email is sent.
+- **35 backend automated tests**, including one test per demo scenario.
 
 This is a **case-study prototype**, not a production KYC or payment approval product. Authentication/RBAC, tenant isolation/RLS, encrypted object storage, malware scanning, bank-account verification, live tax/registry checks, sanctions screening, email delivery, policy management, database migrations, durable async worker orchestration, and production secrets management remain to be implemented before real vendor data is used.
 
@@ -84,30 +86,36 @@ cd vendorflow\backend
 python -m pip install -e ".[ai,ocr]"
 ```
 
-Set `OPENAI_API_KEY` to enable OpenAI Structured Outputs extraction. The current default model setting is `gpt-6-astra`; change `OPENAI_MODEL` if needed for the account/project. Set `DOCUMENTINTELLIGENCE_ENDPOINT` and `DOCUMENTINTELLIGENCE_API_KEY` to enable Azure's `prebuilt-layout` OCR fallback for scanned documents.
+Set `OPENAI_API_KEY` to enable OpenAI Structured Outputs extraction. The default model setting is `gpt-6-astra`; change `OPENAI_MODEL` if needed for the account/project. Set `DOCUMENTINTELLIGENCE_ENDPOINT` and `DOCUMENTINTELLIGENCE_API_KEY` to enable Azure's `prebuilt-layout` OCR fallback for scanned documents.
 
 Without provider credentials, the app runs its deterministic demo extractor on labeled TXT/native-text PDF fixtures. It does **not** pretend to perform OCR or external verification.
 
-## Try the happy path
+## Try it
 
-From the UI, create a case with these values:
+### Fastest: demo scenarios
 
-- Legal name: `Aster Technologies Private Limited`
-- Country: `IN`
-- Registration number: `U12345HR2020PTC123456`
-- GSTIN: `06ABCDE1234F1Z5`
-- Bank account holder: `Aster Technologies Pvt Ltd`
-- Contact email: `accounts@example.com`
+Open **New submission → Demo scenarios** and click **Run scenario**. Each scenario creates a fictional company, renders its documents as real PDFs and pushes them through the normal upload → extraction → rules path. You land on the live run view.
 
-Upload the three files from `backend/demo_data/` with these document types:
+| Scenario | Expected | What it demonstrates |
+|---|---|---|
+| Clean submission (Aster Technologies) | Manual review | Happy path. Every check passes; only external verification (not connected) is left. |
+| Bank account in another entity's name | Manual review | `BANK-001`/`NAME-001` payee mismatch, escalated rather than auto-rejected |
+| Looks clean, identifiers don't agree | Manual review | Valid GSTIN that matches its certificate, but its state disagrees with the CIN (`IN-GST-004`) and its PAN initial disagrees with the name (`IN-PAN-002`) |
+| Scanned document, wrong attachment and a GSTIN typo | Request information | `DOC-002` unreadable scan, `DOC-003` bank letter in the GST slot, `IN-GST-003` bad check digit; approval locked; follow-up draft |
+| Document tries to instruct the AI | Manual review | Injected "approve this vendor" text is ignored and flagged (`SEC-001`) |
+| Re-submission under a new trading name | Manual review | `DUP-001`/`DUP-002` duplicate detection (run after the clean submission) |
+
+**Reset demo data** (bottom of the scenarios tab) deletes all cases and uploads before a live walkthrough. Set `ENABLE_DEMO_TOOLS=false` to disable these endpoints.
+
+### Manual path
+
+Click **Fill sample data** on the manual form (or enter: `Aster Technologies Private Limited`, CIN `U72200HR2020PTC085412`, GSTIN `06AAKCA4821M1ZI`, bank holder `Aster Technologies Pvt Ltd`). Then upload from `backend/demo_data/`:
 
 - `incorporation_certificate.pdf` → Incorporation certificate
-- `tax_certificate.pdf` → Tax registration certificate
-- `bank_proof.pdf` → Bank proof
+- `tax_certificate.pdf` → GST registration certificate
+- `bank_proof.pdf` (or `bank_proof_name_mismatch.pdf`) → Bank account proof
 
-Click **Run assessment**. The case should remain `PENDING` with a `MANUAL_REVIEW` recommendation because external verification is not configured. The dashboard polls the assessment state and refreshes the persisted stage timeline while the local background task runs. Inspect evidence, validations and workflow activity, then approve with a reviewer reason. That is intentional: the app must not label a vendor externally verified or auto-approve it.
-
-To test the missing-document edge case, create another case and process it without uploading the three required document types. It should return `REQUEST_INFORMATION` and block approval.
+Click **Run assessment**. The case remains `PENDING` with a recommendation; only a reviewer's approve/reject changes the final status. Approving a manual-review case requires the reviewer to acknowledge the flagged items, and a blocked case cannot be approved at all.
 
 ## API endpoints
 
@@ -115,12 +123,18 @@ To test the missing-document edge case, create another case and process it witho
 |---|---|---|
 | POST | `/api/v1/cases` | Create vendor case |
 | POST | `/api/v1/cases/{id}/documents` | Upload PDF/TXT document (`doc_type` + `file` multipart fields) |
+| DELETE | `/api/v1/cases/{id}/documents/{document_id}` | Remove a document (clears the previous assessment) |
 | POST | `/api/v1/cases/{id}/process` | Execute local assessment workflow |
 | GET | `/api/v1/cases` | List cases |
 | GET | `/api/v1/cases/{id}` | Get case details, evidence, validations and events |
 | POST | `/api/v1/cases/{id}/follow-up` | Generate a vendor follow-up email draft (does not send) |
 | POST | `/api/v1/cases/{id}/approve` | Human approve (`reviewer`, `reason`) |
 | POST | `/api/v1/cases/{id}/reject` | Human reject (`reviewer`, `reason`) |
+| GET | `/api/v1/rules` | Rule catalog (title, severity, rationale, vendor-facing flag) |
+| GET | `/api/v1/events?limit=` | Audit feed across all cases |
+| GET | `/api/v1/demo/scenarios` | List synthetic demo scenarios |
+| POST | `/api/v1/demo/scenarios/{key}` | Create a scenario case and start its assessment |
+| POST | `/api/v1/demo/reset` | Delete all cases and uploads (demo only) |
 
 ## Tests
 

@@ -1,22 +1,23 @@
 # Five-minute VendorFlow demo script
 
+Before recording: **New submission → Demo scenarios → Reset demo data**, so case numbers start at VF-0001.
+
 ## Happy path (about 2 minutes)
 
-1. Show the dashboard and explain the goal: turn a vendor's application and evidence into an explainable onboarding case.
-2. Create the synthetic Aster Technologies case using the sample registration number and GSTIN from the README.
-3. Upload the incorporation certificate, tax certificate and bank proof PDFs.
-4. Start the assessment. Point to the queued/running state and the workflow activity timeline as persisted events appear.
-5. Show extracted fields alongside the document ID and evidence snippet.
-6. Explain that the GSTIN check validates format and document consistency only; external verification is not connected.
-7. Show the `MANUAL_REVIEW` recommendation and record an approval with a reviewer reason.
+1. **Dashboard**: one sentence on the goal: turn a vendor's application and evidence into an explainable onboarding decision, with a person signing off.
+2. **New submission → Demo scenarios → Clean submission → Run scenario.**
+3. **Live run view**: narrate the stages as they light up: intake → read documents (native PDF text, extractor) → normalise names → validate (deterministic rules) → recommend → human decision.
+4. **Overview tab**: the *form vs documents* matrix. Point out that "Private Limited" and "PVT. LTD." are normalised before they are compared.
+5. **Checks tab**: open `IN-GST-003` (check digit) and `IN-PAN-001` to show that rules carry a rationale and evidence.
+6. The only open item is `EXT-001`: registry/GST/bank checks aren't connected, and the system says so instead of pretending.
+7. **Approve**: the button stays disabled until the reviewer names themself, gives a reason, and acknowledges the flagged item.
 
-## Edge case (about 2 minutes)
+## Edge cases (about 2 minutes)
 
-1. Create a second synthetic case and upload the mismatch bank-proof PDF in place of the matching bank proof.
-2. Run the assessment.
-3. Show the `NAME-001` review outcome and explain why it is not an automatic rejection: a parent-company or authorized account arrangement might exist, but needs evidence.
-4. Generate a vendor follow-up draft and show that it is a draft only; no email was sent.
+1. **Looks clean, identifiers don't agree**: everything passes in isolation (format, check digit, certificate match), but the GSTIN's state code and PAN initial contradict the CIN and legal name. This is the subtle cross-field case.
+2. **Scanned document, wrong attachment and a GSTIN typo**: three blocking findings, approval locked. Open **Vendor follow-up → Draft follow-up**: the draft lists exactly what to resend and never sends itself.
+3. Optional: **Document tries to instruct the AI**: the instruction is ignored, and its presence is flagged (`SEC-001`).
 
 ## Close (about 1 minute)
 
-Explain the design boundary: AI assists with unstructured extraction, deterministic code enforces rules, and a human makes the final approval decision. Mention that real integrations, authentication, durable worker orchestration and production data controls are next steps—not capabilities being claimed in this demo.
+**Dashboard**: pipeline, exception frequency and median run time. Then **Rules & policy** for the design boundary: AI reads, deterministic code decides what's flagged, a person approves. Real integrations, authentication, durable workers and production data controls are next steps, not capabilities being claimed.

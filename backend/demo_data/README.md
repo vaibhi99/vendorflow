@@ -2,6 +2,8 @@
 
 All fixtures are invented for this case-study demo. Do not use real vendor or bank data.
 
+Identifiers match the clean-submission scenario: CIN `U72200HR2020PTC085412`, GSTIN `06AAKCA4821M1ZI` (valid check digit, Haryana, company PAN). The in-app demo scenarios render their own PDFs (see `app/services/demo_scenarios.py`); these files are for manual upload.
+
 Happy path:
 - `incorporation_certificate.pdf` — labeled incorporation evidence
 - `tax_certificate.pdf` — labeled GST registration evidence

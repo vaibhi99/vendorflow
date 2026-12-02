@@ -2,8 +2,8 @@ def create_case(client):
     response = client.post("/api/v1/cases", json={
         "vendor_name": "Aster Technologies Private Limited",
         "country": "IN",
-        "registration_number": "U12345HR2020PTC123456",
-        "gstin": "06ABCDE1234F1Z5",
+        "registration_number": "U72200HR2020PTC085412",
+        "gstin": "06AAKCA4821M1ZI",
         "bank_account_holder": "Aster Technologies Pvt Ltd",
         "contact_email": "accounts@example.com",
     })
@@ -22,8 +22,8 @@ def upload(client, case_id, doc_type, filename, text):
 def test_happy_path_is_explainable_and_requires_human_approval(client):
     case_id = create_case(client)
     docs = [
-        ("incorporation_certificate", "incorporation.txt", "LEGAL COMPANY NAME: Aster Technologies Private Limited\nCIN: U12345HR2020PTC123456"),
-        ("tax_certificate", "gst.txt", "LEGAL COMPANY NAME: ASTER TECHNOLOGIES PVT LTD\nGSTIN: 06ABCDE1234F1Z5"),
+        ("incorporation_certificate", "incorporation.txt", "LEGAL COMPANY NAME: Aster Technologies Private Limited\nCIN: U72200HR2020PTC085412"),
+        ("tax_certificate", "gst.txt", "LEGAL COMPANY NAME: ASTER TECHNOLOGIES PVT LTD\nGSTIN: 06AAKCA4821M1ZI"),
         ("bank_proof", "bank.txt", "ACCOUNT HOLDER: Aster Technologies Pvt Ltd"),
     ]
     for args in docs:
@@ -73,14 +73,14 @@ def test_follow_up_is_a_draft_not_a_send(client):
     assert response.status_code == 200
     body = response.json()
     assert body["delivery_status"] == "DRAFT"
-    assert "incorporation_certificate" in body["message"]
+    assert "incorporation certificate" in body["message"]
 
 
 def test_bank_name_mismatch_is_escalated_not_auto_rejected(client):
     case_id = create_case(client)
     docs = [
-        ("incorporation_certificate", "inc.txt", "LEGAL COMPANY NAME: Aster Technologies Private Limited\nCIN: U12345HR2020PTC123456"),
-        ("tax_certificate", "tax.txt", "LEGAL COMPANY NAME: ASTER TECHNOLOGIES PVT LTD\nGSTIN: 06ABCDE1234F1Z5"),
+        ("incorporation_certificate", "inc.txt", "LEGAL COMPANY NAME: Aster Technologies Private Limited\nCIN: U72200HR2020PTC085412"),
+        ("tax_certificate", "tax.txt", "LEGAL COMPANY NAME: ASTER TECHNOLOGIES PVT LTD\nGSTIN: 06AAKCA4821M1ZI"),
         ("bank_proof", "bank.txt", "ACCOUNT HOLDER: Aster Holdings Private Limited"),
     ]
     for args in docs:
@@ -89,16 +89,17 @@ def test_bank_name_mismatch_is_escalated_not_auto_rejected(client):
     assert response.status_code == 202
     body = client.get(f"/api/v1/cases/{case_id}").json()
     assert body["recommendation"] == "MANUAL_REVIEW"
-    mismatch = next(item for item in body["validations"] if item["rule_id"] == "NAME-001")
-    assert mismatch["outcome"] == "REVIEW"
+    outcomes = {(item["rule_id"], item["outcome"]) for item in body["validations"]}
+    assert ("NAME-001", "REVIEW") in outcomes
+    assert ("BANK-001", "REVIEW") in outcomes
     assert body["status"] == "PENDING"
 
 
 def test_document_cannot_be_changed_after_final_approval(client):
     case_id = create_case(client)
     docs = [
-        ("incorporation_certificate", "inc.txt", "LEGAL COMPANY NAME: Aster Technologies Private Limited\nCIN: U12345HR2020PTC123456"),
-        ("tax_certificate", "tax.txt", "LEGAL COMPANY NAME: ASTER TECHNOLOGIES PVT LTD\nGSTIN: 06ABCDE1234F1Z5"),
+        ("incorporation_certificate", "inc.txt", "LEGAL COMPANY NAME: Aster Technologies Private Limited\nCIN: U72200HR2020PTC085412"),
+        ("tax_certificate", "tax.txt", "LEGAL COMPANY NAME: ASTER TECHNOLOGIES PVT LTD\nGSTIN: 06AAKCA4821M1ZI"),
         ("bank_proof", "bank.txt", "ACCOUNT HOLDER: Aster Technologies Pvt Ltd"),
     ]
     for args in docs:
@@ -137,6 +138,7 @@ def test_pdf_fixture_is_parsed_with_pymupdf(client):
 
 def test_scanned_pdf_without_ocr_provider_stays_pending(client, monkeypatch):
     from pathlib import Path
+
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "documentintelligence_endpoint", None)
@@ -189,7 +191,7 @@ def test_document_instructions_do_not_change_decision(client):
 def test_duplicate_vendor_identifiers_are_escalated(client):
     from pathlib import Path
 
-    first_case_id = create_case(client)
+    create_case(client)
     second_case_id = create_case(client)
     fixture_dir = Path(__file__).parents[1] / "demo_data"
     for doc_type, filename in [

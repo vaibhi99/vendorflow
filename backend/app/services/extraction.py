@@ -4,9 +4,11 @@ The demo provider is deterministic and intended only for labeled synthetic fixtu
 The OpenAI provider uses Responses API Structured Outputs, but remains an extractor—not
 a policy engine or approval agent. Uploaded text is explicitly treated as untrusted data.
 """
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
+
 from pydantic import BaseModel, Field
+
 from app.core.config import settings
 
 
@@ -63,7 +65,9 @@ class OpenAIExtractionProvider(ExtractionProvider):
             if value:
                 support = next((snippet for snippet in parsed.evidence_snippets if value.lower() in snippet.lower()), "")
                 output.append(ExtractedEvidence(field_name, value, support, None))
-        output.append(ExtractedEvidence("document_type", parsed.document_type, "", None))
+        detected = canonical_doc_type(parsed.document_type)
+        if detected:
+            output.append(ExtractedEvidence("document_type", detected, "", None))
         return output
 
 
@@ -76,6 +80,8 @@ class DemoRegexExtractionProvider(ExtractionProvider):
         "account_holder": r"(?:ACCOUNT HOLDER|ACCOUNT NAME)\s*[:\-]\s*(.+)",
     }
 
+    DOC_TYPE_PATTERN = r"DOCUMENT TYPE\s*[:\-]\s*(.+)"
+
     def extract(self, text: str) -> list[ExtractedEvidence]:
         found: list[ExtractedEvidence] = []
         for field, pattern in self.PATTERNS.items():
@@ -83,7 +89,35 @@ class DemoRegexExtractionProvider(ExtractionProvider):
             if match:
                 value = match.group(1).strip().splitlines()[0][:240]
                 found.append(ExtractedEvidence(field, value, match.group(0).strip(), 0.92))
+        match = re.search(self.DOC_TYPE_PATTERN, text, flags=re.IGNORECASE | re.MULTILINE)
+        if match:
+            canonical = canonical_doc_type(match.group(1))
+            if canonical:
+                found.append(ExtractedEvidence("document_type", canonical, match.group(0).strip(), 0.92))
         return found
+
+
+_DOC_TYPE_KEYWORDS = (
+    ("incorporation_certificate", ("INCORPORATION",)),
+    ("tax_certificate", ("GST", "TAX REGISTRATION")),
+    ("bank_proof", ("BANK", "CANCELLED CHEQUE")),
+    ("address_proof", ("ADDRESS", "UTILITY")),
+)
+CANONICAL_DOC_TYPES = {name for name, _ in _DOC_TYPE_KEYWORDS}
+
+
+def canonical_doc_type(label: str | None) -> str | None:
+    """Map a printed document title (or a model's label) onto the supported document types."""
+    if not label:
+        return None
+    value = label.strip()
+    if value.lower() in CANONICAL_DOC_TYPES:
+        return value.lower()
+    upper = value.upper()
+    for name, keywords in _DOC_TYPE_KEYWORDS:
+        if any(keyword in upper for keyword in keywords):
+            return name
+    return None
 
 
 def get_extraction_provider() -> ExtractionProvider:

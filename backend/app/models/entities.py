@@ -1,11 +1,13 @@
-from datetime import datetime, timezone
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, JSON, UniqueConstraint
+from datetime import UTC, datetime
+
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db.base import Base
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class VendorCase(Base):
@@ -23,12 +25,18 @@ class VendorCase(Base):
     recommendation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
-    documents: Mapped[list["Document"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan")
-    validations: Mapped[list["ValidationResult"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan")
-    events: Mapped[list["WorkflowEvent"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan")
-    reviews: Mapped[list["ReviewDecision"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan")
-    extracted_fields: Mapped[list["ExtractedField"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan")
-    communications: Mapped[list["Communication"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan")
+    documents: Mapped[list["Document"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan",
+                                                   order_by="Document.id")
+    validations: Mapped[list["ValidationResult"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan",
+                                                   order_by="ValidationResult.id")
+    events: Mapped[list["WorkflowEvent"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan",
+                                                   order_by="WorkflowEvent.id")
+    reviews: Mapped[list["ReviewDecision"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan",
+                                                   order_by="ReviewDecision.id")
+    extracted_fields: Mapped[list["ExtractedField"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan",
+                                                   order_by="ExtractedField.id")
+    communications: Mapped[list["Communication"]] = relationship(back_populates="vendor_case", cascade="all, delete-orphan",
+                                                   order_by="Communication.id")
 
 
 class Document(Base):
