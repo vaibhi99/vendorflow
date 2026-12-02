@@ -1,0 +1,23 @@
+Metadata-Version: 2.4
+Name: vendorflow-api
+Version: 0.1.0
+Summary: AI-assisted vendor onboarding workflow MVP
+Requires-Python: >=3.12
+Requires-Dist: fastapi<0.164,>=0.163.1
+Requires-Dist: uvicorn[standard]>=0.38
+Requires-Dist: sqlalchemy<2.1,>=2.0.45
+Requires-Dist: pydantic<3,>=2.12
+Requires-Dist: pydantic-settings<3,>=2.12
+Requires-Dist: python-multipart>=0.0.20
+Requires-Dist: pymupdf>=1.26
+Requires-Dist: email-validator>=2.3
+Requires-Dist: psycopg[binary]>=3.2
+Provides-Extra: ai
+Requires-Dist: openai>=2.15; extra == "ai"
+Provides-Extra: ocr
+Requires-Dist: azure-ai-documentintelligence>=1.0.2; extra == "ocr"
+Requires-Dist: azure-identity>=1.25; extra == "ocr"
+Provides-Extra: test
+Requires-Dist: pytest>=9.0; extra == "test"
+Requires-Dist: httpx>=0.28; extra == "test"
+Requires-Dist: ruff>=0.14; extra == "test"

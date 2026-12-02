@@ -1,0 +1,12 @@
+.env
+.env.local
+.env.*.local
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+*.db
+backend/uploads/
+node_modules/
+.next/

@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vendorflow-api"
+version = "0.1.0"
+description = "AI-assisted vendor onboarding workflow MVP"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.163.1,<0.164",
+  "uvicorn[standard]>=0.38",
+  "sqlalchemy>=2.0.45,<2.1",
+  "pydantic>=2.12,<3",
+  "pydantic-settings>=2.12,<3",
+  "python-multipart>=0.0.20",
+  "pymupdf>=1.26",
+  "email-validator>=2.3",
+  "psycopg[binary]>=3.2",
+]
+
+[project.optional-dependencies]
+ai = ["openai>=2.15"]
+ocr = ["azure-ai-documentintelligence>=1.0.2", "azure-identity>=1.25"]
+test = ["pytest>=9.0", "httpx>=0.28", "ruff>=0.14"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
