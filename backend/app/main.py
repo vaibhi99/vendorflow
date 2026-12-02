@@ -27,6 +27,11 @@ app.add_middleware(
 app.include_router(router)
 
 
+@app.get("/")
+def root():
+    return {"service": "vendorflow-api", "health": "/health", "api": "/api/v1", "docs": "/docs"}
+
+
 @app.get("/health")
 def health():
     return {
