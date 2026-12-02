@@ -20,6 +20,9 @@ export type Part = { key: string; label: string; value: number; color: string; i
 
 type TooltipState = { x: number; y: number; title: string; lines: string[] } | null;
 
+/** "1 case", "3 cases": units are given in the plural. */
+const count = (n: number, unit: string) => `${n} ${n === 1 ? unit.replace(/s$/, "") : unit}`;
+
 function Tooltip({ state }: { state: TooltipState }) {
   if (!state) return null;
   return (
@@ -75,7 +78,7 @@ export function SegmentedBar({ parts, unit = "cases" }: { parts: Part[]; unit?: 
         <div className="segBar" role="img" aria-label={`${total} ${unit}. ${label}`}>
           {visible.map((p) => {
             const share = p.value / total;
-            const lines = [`${p.value} ${unit}`, `${Math.round(share * 100)}% of total`];
+            const lines = [count(p.value, unit), `${Math.round(share * 100)}% of total`];
             return (
               <div
                 key={p.key}
@@ -167,9 +170,9 @@ export function ColumnChart({ points, unit = "submissions" }: { points: { key: s
                 key={p.key}
                 className="colSlot"
                 tabIndex={0}
-                onMouseEnter={(e) => show(e, p.full, [`${p.value} ${unit}`])}
+                onMouseEnter={(e) => show(e, p.full, [count(p.value, unit)])}
                 onMouseLeave={hide}
-                onFocus={(e) => show(e, p.full, [`${p.value} ${unit}`])}
+                onFocus={(e) => show(e, p.full, [count(p.value, unit)])}
                 onBlur={hide}
               >
                 <div className="colBar" style={{ height: `${(p.value / top) * 100}%`, background: CHART.series1 }}>

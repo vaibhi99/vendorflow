@@ -71,6 +71,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .pad { padding: 20px; }
 .stack { display: grid; gap: 14px; }
 .stack-lg { display: grid; gap: 28px; }
+/* Grid items default to min-width:auto and grow to fit wide tables; let them shrink so .tableScroll can scroll. */
+.stack > *, .stack-lg > *, .tabPanel, .detailMain > * { min-width: 0; }
 .textCritical { color: var(--critical-text); }
 .textWarning { color: var(--warning-text); }
 .textSerious { color: var(--serious-text); font-weight: 600; }
@@ -289,7 +291,7 @@ input, select, textarea { font: inherit; color: inherit; }
    Charts (thin marks, hairline grid, surface gaps)
    ========================================================================== */
 .chartFrame { display: grid; gap: 14px; }
-.chartFrame > .segmented { justify-self: end; margin-top: -44px; }
+.chartFrame > .segmented { justify-self: end; }
 .chartHost { position: relative; }
 .chartTooltip {
   position: absolute; z-index: 5; transform: translate(-50%, calc(-100% - 8px)); pointer-events: none;
@@ -337,7 +339,7 @@ a.barRow:hover { background: var(--surface-2); text-decoration: none; }
 .feed li:last-child { border-bottom: 0; }
 .feed .logDot { margin-top: 7px; }
 .feedBody p { font-size: 13px; }
-.feedMsg { color: var(--text-2); }
+.feedMsg { color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .logDot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
 .tone-dot-good { background: var(--good); } .tone-dot-info { background: var(--info); } .tone-dot-warning { background: var(--warning); }
 .tone-dot-critical { background: var(--critical); } .tone-dot-neutral { background: var(--neutral); }
@@ -387,7 +389,7 @@ a.barRow:hover { background: var(--surface-2); text-decoration: none; }
 .progressTrack span.animated { background-image: linear-gradient(45deg, rgba(255,255,255,0.35) 25%, transparent 25%, transparent 50%, rgba(255,255,255,0.35) 50%, rgba(255,255,255,0.35) 75%, transparent 75%); background-size: 28px 28px; animation: stripes 0.8s linear infinite; }
 .runLog {
   list-style: none; margin: 0; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border);
-  max-height: 220px; overflow-y: auto; display: grid; gap: 4px; font-size: 12.5px;
+  max-height: 280px; overflow-y: auto; scroll-behavior: smooth; display: grid; gap: 4px; font-size: 12.5px;
 }
 .runLogItem { display: grid; grid-template-columns: 48px 8px 150px minmax(0, 1fr); gap: 10px; align-items: baseline; animation: slideIn 0.2s ease-out; }
 .runLogItem .logDot { transform: translateY(-1px); }
@@ -432,13 +434,14 @@ a.barRow:hover { background: var(--surface-2); text-decoration: none; }
 .findingWhy svg { margin-top: 3px; flex: none; }
 
 /* Cross-reference matrix */
-.xref { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 10px; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.xref { width: 100%; min-width: 600px; table-layout: fixed; border-collapse: separate; border-spacing: 0; margin-top: 10px; font-size: 13px; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .xref th, .xref td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
 .xref tr:last-child th, .xref tr:last-child td { border-bottom: 0; }
 .xref thead th { font-size: 12px; font-weight: 600; color: var(--text-3); background: var(--surface-2); white-space: nowrap; }
-.xref tbody th { font-weight: 600; color: var(--text-2); white-space: nowrap; background: var(--surface-2); width: 1%; }
+.xref tbody th { font-weight: 600; color: var(--text-2); background: var(--surface-2); }
+.xref thead th:first-child { width: 132px; }
 .xref .formCell { background: #fbfcfe; font-weight: 500; border-right: 1px solid var(--border); }
-.xcell { min-width: 150px; }
+.xcell, .xref .formCell { overflow-wrap: anywhere; }
 .xcell > span:first-child { display: block; overflow-wrap: anywhere; }
 .xcell-differs { background: #fffbeb; }
 .xcell-unread { background: #fff6f2; }

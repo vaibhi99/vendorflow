@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import type { CaseItem, EventItem } from "@/lib/api";
 import { formatDuration, isRunning, lastRunSeconds, latestRunEvents, parseDate, RECOMMENDATION_META } from "@/lib/domain";
 import { IconAlert, IconCheck, IconLoader, IconX } from "./icons";
@@ -98,6 +99,13 @@ function offset(event: EventItem, start: EventItem | undefined) {
 }
 
 export function RunView({ data }: { data: CaseItem }) {
+  const logRef = useRef<HTMLOListElement>(null);
+  const lastEventId = data.events.at(-1)?.id;
+  useEffect(() => {
+    // Keep the newest event in view as the run streams in (DOM sync only, no state).
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [lastEventId]);
   const stages = stageList(data);
   const run = latestRunEvents(data.events);
   const running = isRunning(data);
@@ -133,7 +141,7 @@ export function RunView({ data }: { data: CaseItem }) {
       </ol>
       <div className="progressTrack" aria-hidden><span style={{ width: `${progress * 100}%` }} className={running ? "animated" : ""} /></div>
       {log.length > 0 && (
-        <ol className="runLog" aria-live="polite">
+        <ol className="runLog" aria-live="polite" ref={logRef}>
           {log.map((e) => (
             <li key={e.id} className="runLogItem">
               <span className="runLogTime">{offset(e, run[0])}</span>

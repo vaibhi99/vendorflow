@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { IconInbox, IconPlus, IconSearch } from "@/components/icons";
-import { EmptyState, ErrorBanner, LoadingBlock, PageHeader, QueueBadge, RecommendationBadge, StatusBadge } from "@/components/ui";
+import { EmptyState, ErrorBanner, LoadingBlock, PageHeader, QueueBadge, RecommendationBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { caseRef, formatDate, lastActivity, openFindings, QUEUE_META, queueOf, relativeTime, requiredDocsPresent, type Queue } from "@/lib/domain";
 import { useNow, useResource } from "@/lib/hooks";
@@ -82,7 +82,7 @@ export function CasesView({ initialQueue }: { initialQueue: string }) {
             <table className="dataTable">
               <thead>
                 <tr>
-                  <th>Vendor</th><th>Stage</th><th>Recommendation</th><th>Status</th>
+                  <th>Vendor</th><th>Stage</th><th>Recommendation</th>
                   <th className="num">Docs</th><th className="num">Open items</th><th>Submitted</th><th>Last activity</th>
                 </tr>
               </thead>
@@ -101,7 +101,6 @@ export function CasesView({ initialQueue }: { initialQueue: string }) {
                       </td>
                       <td><QueueBadge queue={queueOf(c)} /></td>
                       <td><RecommendationBadge value={c.recommendation} /></td>
-                      <td><StatusBadge status={c.status} /></td>
                       <td className={`num ${docs.have < docs.total ? "textSerious" : ""}`}>{docs.have}/{docs.total}</td>
                       <td className="num">{c.recommendation ? <>{open.length}{blocking > 0 && <span className="sub inline"> · {blocking} blocking</span>}</> : "–"}</td>
                       <td className="nowrap muted">{formatDate(c.created_at)}</td>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { BarList, CHART, ChartFrame, ColumnChart, SegmentedBar, type Part } from "@/components/charts";
 import { IconArrowRight, IconFlask, IconInbox, IconPlus } from "@/components/icons";
-import { Card, EmptyState, ErrorBanner, LoadingBlock, PageHeader, QueueBadge, RecommendationBadge, StatTile } from "@/components/ui";
+import { Card, EmptyState, ErrorBanner, LoadingBlock, PageHeader, QueueBadge, StatTile } from "@/components/ui";
 import { api, type ActivityItem, type CaseItem, type Rule } from "@/lib/api";
 import {
   caseRef, formatDuration, lastActivity, lastRunSeconds, median, openFindings, parseDate, QUEUE_META, queueOf,
@@ -140,7 +140,7 @@ export default function DashboardPage() {
             </EmptyState>
           ) : (
             <table className="dataTable">
-              <thead><tr><th>Vendor</th><th>Stage</th><th>Recommendation</th><th className="num">Open items</th><th className="num">Docs</th><th>Updated</th></tr></thead>
+              <thead><tr><th>Vendor</th><th>Stage</th><th className="num">Open items</th><th className="num">Docs</th><th>Updated</th></tr></thead>
               <tbody>
                 {d.attention.map((c) => {
                   const docs = requiredDocsPresent(c);
@@ -148,7 +148,6 @@ export default function DashboardPage() {
                     <tr key={c.id} className="rowLink">
                       <td><Link href={`/cases/${c.id}`} className="cellLink"><strong>{c.vendor_name}</strong><span className="sub">{caseRef(c.id)}</span></Link></td>
                       <td><QueueBadge queue={queueOf(c)} /></td>
-                      <td><RecommendationBadge value={c.recommendation} /></td>
                       <td className="num">{c.recommendation ? openFindings(c.validations).length : "–"}</td>
                       <td className="num">{docs.have}/{docs.total}</td>
                       <td className="muted nowrap">{relativeTime(lastActivity(c), now)}</td>

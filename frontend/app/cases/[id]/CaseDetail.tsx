@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { IconFile, IconInbox, IconLoader, IconPlay, IconRefresh } from "@/components/icons";
 import { RunView } from "@/components/RunView";
-import { Card, EmptyState, ErrorBanner, LoadingBlock, QueueBadge, RecommendationBadge, StatusBadge, useToast } from "@/components/ui";
+import { Card, EmptyState, ErrorBanner, LoadingBlock, QueueBadge, useToast } from "@/components/ui";
 import { api, ApiError, type CaseItem, type Rule } from "@/lib/api";
 import { caseRef, formatDateTime, isRunning, queueOf, requiredDocsPresent } from "@/lib/domain";
 import { useResource } from "@/lib/hooks";
@@ -76,8 +76,6 @@ export function CaseDetail({ id, initialTab }: { id: number; initialTab: TabKey 
           <h1>{data.vendor_name}</h1>
           <div className="badgeRow">
             <QueueBadge queue={queueOf(data)} />
-            <RecommendationBadge value={data.recommendation} />
-            <StatusBadge status={data.status} />
           </div>
         </div>
         <div className="pageActions">
